@@ -4,6 +4,22 @@
 
 find_package(Qt6 REQUIRED COMPONENTS Test Qml)
 
+# Besides the usual output, each test writes its results as JUnit XML here;
+# CI turns them into a summary with tests/test-summary.py.
+set(flimmer_test_results ${CMAKE_BINARY_DIR}/test-results)
+file(MAKE_DIRECTORY ${flimmer_test_results})
+
+# Measures which lines of src/ the tests run (GCC/Clang); see
+# tests/coverage-summary.py.
+option(FLIMMER_COVERAGE "Build the tests with coverage measurement" OFF)
+
+if(FLIMMER_COVERAGE)
+    # The app as well, which no test runs: code that only the app builds then
+    # counts as not covered instead of being left out of the total.
+    target_compile_options(flimmer PRIVATE --coverage -O0)
+    target_link_options(flimmer PRIVATE --coverage)
+endif()
+
 # Each test builds the sources it needs, so it runs without the QML module and
 # without a server.
 function(flimmer_add_test name)
@@ -11,7 +27,15 @@ function(flimmer_add_test name)
     qt_add_executable(${name} ${name}.cpp ${arg_SOURCES})
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src)
     target_link_libraries(${name} PRIVATE Qt6::Test ${arg_LIBRARIES})
-    add_test(NAME ${name} COMMAND ${name})
+    if(FLIMMER_COVERAGE)
+        # Unoptimised, so every line counts where it is written.
+        target_compile_options(${name} PRIVATE --coverage -O0)
+        target_link_options(${name} PRIVATE --coverage)
+    endif()
+    add_test(
+        NAME ${name}
+        COMMAND ${name} -o -,txt -o ${flimmer_test_results}/${name}.xml,junitxml
+    )
     # No display or user settings are touched.
     set_tests_properties(
         ${name}
@@ -100,6 +124,16 @@ flimmer_add_test(
     LIBRARIES Qt6::Core
 )
 
+flimmer_add_test(
+    test_tvhapi
+    SOURCES
+        ${PROJECT_SOURCE_DIR}/src/tvhapi.h
+        ${PROJECT_SOURCE_DIR}/src/tvhapi.cpp
+        ${PROJECT_SOURCE_DIR}/src/networkauth.cpp
+        ${PROJECT_SOURCE_DIR}/src/serverconfig.cpp
+    LIBRARIES Qt6::Core Qt6::Network
+)
+
 # The sources and what they use; Source::create() needs all of them.
 set(flimmer_source_files
     ${PROJECT_SOURCE_DIR}/src/sources/source.h
@@ -127,3 +161,5 @@ foreach(test test_source test_tvheadendsource test_m3usource)
         LIBRARIES Qt6::Core Qt6::Network
     )
 endforeach()
+
+add_subdirectory(integration)
